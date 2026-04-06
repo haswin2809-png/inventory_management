@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Dashboard — InvenTrack</title>
+  <link rel="stylesheet" href="style.css"/>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+  <style>
+    /* Loading overlay */
+    #loading-overlay{position:fixed;inset:0;background:rgba(15,23,42,0.92);z-index:9999;
+      display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;}
+    .spinner{width:52px;height:52px;border:4px solid var(--border);border-top-color:#4f46e5;
+      border-radius:50%;animation:spin 0.8s linear infinite;}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    #loading-msg{color:#94a3b8;font-size:0.95rem;}
+    #loading-overlay.hidden{display:none;}
+
+    /* KPI grid */
+    .kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:14px;margin-bottom:20px;}
+    .kpi-val{font-size:1.45rem;font-weight:800;margin:6px 0 2px;line-height:1;}
+    .kpi-lbl{font-size:0.7rem;color:var(--text3);text-transform:uppercase;letter-spacing:.04em;}
+    .kpi-sub{font-size:0.7rem;margin-top:3px;}
+    .kpi-sub.up{color:#10b981;} .kpi-sub.down{color:#ef4444;}
+
+    /* Budget ring */
+    .bgt-ring{position:relative;display:inline-flex;align-items:center;justify-content:center;}
+    .bgt-ring svg{transform:rotate(-90deg);}
+    .bgt-ring-lbl{position:absolute;text-align:center;line-height:1.2;}
+
+    /* Tabs */
+    .tab-btn{padding:5px 14px;border-radius:20px;cursor:pointer;font-size:0.78rem;font-weight:600;
+             border:1.5px solid var(--border);background:transparent;color:var(--text2);transition:all .18s;}
+    .tab-btn.active{background:var(--primary);color:#fff;border-color:var(--primary);}
+
+    /* Small export button */
+    .xbtn{padding:5px 11px;border-radius:6px;font-size:0.74rem;font-weight:600;cursor:pointer;
+          border:none;display:inline-flex;align-items:center;gap:4px;}
+
+    /* Progress bar */
+    .pbar{height:7px;border-radius:4px;background:var(--bg3);overflow:hidden;margin-top:5px;}
+    .pbar-fill{height:100%;border-radius:4px;transition:width 1.2s cubic-bezier(.4,0,.2,1);}
+
+    /* Three-col layout */
+    .three-col{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px;}
+    .two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px;}
+    @media(max-width:900px){.three-col,.two-col{grid-template-columns:1fr;}}
+  </style>
+</head>
+<body>
+<div id="toast-container"></div>
+<div class="sidebar-overlay" id="sidebar-overlay" onclick="toggleSidebar()"></div>
+
+<!-- Loading Overlay -->
+<div id="loading-overlay">
+  <div class="spinner"></div>
+  <div id="loading-msg">Connecting to database...</div>
+  <div style="font-size:0.8rem;color:#475569;">Setting up your inventory</div>
+</div>
+
+<!-- Sidebar -->
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-logo">
+    <div class="logo-icon">📦</div>
+    <div><div class="logo-text">InvenTrack</div><div class="logo-sub">Inventory System</div></div>
+  </div>
+  <div class="nav-section-title">Main</div>
+  <a href="dashboard.html" class="nav-item active"><span class="nav-icon">📊</span> Dashboard</a>
+  <a href="inventory.html" class="nav-item"><span class="nav-icon">📦</span> Inventory</a>
+  <a href="reports.html"   class="nav-item"><span class="nav-icon">📈</span> Reports & Charts</a>
+  <a href="what-if.html"   class="nav-item"><span class="nav-icon">🔮</span> What-If Analysis</a>
+  <div class="nav-section-title">Export</div>
+  <button class="nav-item" onclick="exportToExcel()"><span class="nav-icon">📥</span> Full Excel (12 sheets)</button>
+  <button class="nav-item" onclick="exportDashboardChartsExcel()"><span class="nav-icon">📊</span> Charts Excel (with Images)</button>
+  <button class="nav-item" onclick="exportProductsExcel()"><span class="nav-icon">📊</span> Products Excel</button>
+  <button class="nav-item" onclick="exportForecastExcel()"><span class="nav-icon">🔮</span> Forecast Excel</button>
+  <button class="nav-item" onclick="exportBudgetExcel()"><span class="nav-icon">💰</span> Budget Excel</button>
+  <button class="nav-item" onclick="exportToPDF()"><span class="nav-icon">📄</span> PDF Report</button>
+  <button class="nav-item" onclick="exportToCSV()"><span class="nav-icon">📋</span> CSV Export</button>
+  <div class="nav-section-title">Account</div>
+  <button class="nav-item" onclick="logoutUser()"><span class="nav-icon">🚪</span> Logout</button>
+  <div style="margin-top:auto;padding:16px 20px;border-top:1px solid var(--border);">
+    <div style="font-size:0.78rem;color:var(--text3);">Logged in as</div>
+    <div id="user-name" style="font-size:0.875rem;font-weight:600;color:var(--accent);"></div>
+  </div>
+</aside>
+
+<!-- Topbar -->
+<header class="topbar">
+  <div class="topbar-left">
+    <button class="topbar-hamburger" onclick="toggleSidebar()"
+            style="background:none;border:none;color:var(--text);font-size:1.3rem;cursor:pointer;align-items:center;padding:4px 8px;border-radius:6px;" 
+            title="Toggle Sidebar">☰</button>
+    <div>
+      <h3 style="margin:0;">Dashboard</h3>
+      <p style="margin:0;font-size:0.75rem;color:var(--text3);" id="dashboard-date"></p>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <div class="search-bar">
+      <span>🔍</span>
+      <input type="text" id="global-search" placeholder="Search products..." oninput="globalSearch(this.value)"/>
+    </div>
+    <button id="theme-toggle" style="background:none;border:none;font-size:1.2rem;cursor:pointer;">☀️</button>
+    <button onclick="toggleAlertsPanel()" style="background:none;border:none;font-size:1.2rem;cursor:pointer;position:relative;">
+      🔔<span id="alert-badge" style="position:absolute;top:-4px;right:-4px;background:var(--danger);color:white;
+        font-size:0.6rem;padding:1px 5px;border-radius:10px;display:none;">0</span>
+    </button>
+    <button class="btn btn-primary btn-sm" onclick="window.location.href='inventory.html'">+ Add Product</button>
+  </div>
+</header>
+
+<main class="main-content">
+
+  <!-- Alerts Panel -->
+  <div id="alerts-panel" class="hidden">
+    <div class="card mb-24" style="border-color:var(--warning);">
+      <div class="card-header"><h3>⚠️ Smart Alerts</h3>
+        <button onclick="toggleAlertsPanel()" class="btn btn-sm btn-outline">✕ Close</button>
+      </div>
+      <div id="alerts-list"></div>
+    </div>
+  </div>
+
+  <!-- ══ KPI CARDS ══ -->
+  <div class="kpi-grid">
+    <div class="stat-card blue">
+      <div class="stat-icon blue">📦</div>
+      <div class="kpi-val" id="kpi-products">0</div>
+      <div class="kpi-lbl">Total Products</div>
+    </div>
+    <div class="stat-card cyan">
+      <div class="stat-icon cyan">📊</div>
+      <div class="kpi-val" id="kpi-stock">0</div>
+      <div class="kpi-lbl">Total Stock Units</div>
+    </div>
+    <div class="stat-card green">
+      <div class="stat-icon green">💰</div>
+      <div class="kpi-val" id="kpi-sales">₹0</div>
+      <div class="kpi-lbl">Total Sales Value</div>
+    </div>
+    <div class="stat-card purple">
+      <div class="stat-icon purple">📈</div>
+      <div class="kpi-val" id="kpi-profit">₹0</div>
+      <div class="kpi-lbl">Total Profit</div>
+      <div class="kpi-sub" id="kpi-profit-sub"></div>
+    </div>
+    <div class="stat-card blue">
+      <div class="stat-icon blue">🛒</div>
+      <div class="kpi-val" id="kpi-purchase">₹0</div>
+      <div class="kpi-lbl">Purchase Value</div>
+    </div>
+    <div class="stat-card green">
+      <div class="stat-icon green">📊</div>
+      <div class="kpi-val" id="kpi-margin">0%</div>
+      <div class="kpi-lbl">Avg Profit Margin</div>
+    </div>
+    <div class="stat-card amber">
+      <div class="stat-icon amber">🔄</div>
+      <div class="kpi-val" id="kpi-turnover">0x</div>
+      <div class="kpi-lbl">Avg Turnover Ratio</div>
+    </div>
+    <div class="stat-card cyan">
+      <div class="stat-icon cyan">💹</div>
+      <div class="kpi-val" id="kpi-roi">0%</div>
+      <div class="kpi-lbl">ROI</div>
+    </div>
+    <div class="stat-card amber">
+      <div class="stat-icon amber">⚠️</div>
+      <div class="kpi-val" id="kpi-lowstock">0</div>
+      <div class="kpi-lbl">Low Stock Items</div>
+    </div>
+    <div class="stat-card red">
+      <div class="stat-icon red">🚫</div>
+      <div class="kpi-val" id="kpi-outstock">0</div>
+      <div class="kpi-lbl">Out of Stock</div>
+    </div>
+    <div class="stat-card green">
+      <div class="stat-icon green">⬆️</div>
+      <div class="kpi-val" id="kpi-incoming">0</div>
+      <div class="kpi-lbl">Total Incoming</div>
+    </div>
+    <div class="stat-card amber">
+      <div class="stat-icon amber">⬇️</div>
+      <div class="kpi-val" id="kpi-outgoing">0</div>
+      <div class="kpi-lbl">Total Outgoing</div>
+    </div>
+    <div class="stat-card purple">
+      <div class="stat-icon purple">🏆</div>
+      <div class="kpi-val" id="kpi-topcat" style="font-size:0.95rem;">—</div>
+      <div class="kpi-lbl">Top Category</div>
+    </div>
+    <div class="stat-card cyan">
+      <div class="stat-icon cyan">💸</div>
+      <div class="kpi-val" id="kpi-holding">₹0</div>
+      <div class="kpi-lbl">Holding Cost (2%)</div>
+    </div>
+  </div>
+
+  <!-- ══ BUDGET + FORECAST + PROFIT ROW ══ -->
+  <div class="three-col">
+
+    <!-- Budget Tracker -->
+    <div class="card">
+      <div class="card-header">
+        <h3>💰 Budget Tracker</h3>
+        <button class="btn btn-sm btn-outline" onclick="openBudgetModal()">⚙️ Set</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:18px;margin-bottom:12px;">
+        <div class="bgt-ring">
+          <svg width="90" height="90" viewBox="0 0 90 90">
+            <circle cx="45" cy="45" r="36" fill="none" stroke="var(--bg3)" stroke-width="9"/>
+            <circle cx="45" cy="45" r="36" fill="none" stroke="#4f46e5" stroke-width="9"
+                    id="bgt-circle" stroke-dasharray="226.2" stroke-dashoffset="226.2"
+                    stroke-linecap="round" style="transition:stroke-dashoffset 1.2s ease;"/>
+          </svg>
+          <div class="bgt-ring-lbl">
+            <div style="font-size:0.65rem;color:var(--text3);">Used</div>
+            <div style="font-weight:800;font-size:1rem;" id="bgt-pct">0%</div>
+          </div>
+        </div>
+        <div style="flex:1;font-size:0.82rem;">
+          <div style="display:flex;justify-content:space-between;margin-bottom:5px;">
+            <span style="color:var(--text3);">Total Budget</span><strong id="bgt-total">₹0</strong>
+          </div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:5px;">
+            <span style="color:var(--text3);">Spent</span><strong id="bgt-spent" style="color:var(--danger);">₹0</strong>
+          </div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:5px;">
+            <span style="color:var(--text3);">Remaining</span><strong id="bgt-rem" style="color:var(--success);">₹0</strong>
+          </div>
+          <div class="pbar"><div class="pbar-fill" id="bgt-bar" style="width:0%;background:#4f46e5;"></div></div>
+        </div>
+      </div>
+      <div id="cat-budget-bars" style="font-size:0.76rem;"></div>
+    </div>
+
+    <!-- 3-Month Forecast -->
+    <div class="card">
+      <div class="card-header">
+        <h3>🔮 Forecast</h3>
+        <span class="badge badge-info" style="font-size:0.65rem;">Linear Regression</span>
+      </div>
+      <div id="forecast-boxes" style="display:flex;gap:8px;margin-bottom:12px;"></div>
+      <canvas id="chart-mini-forecast" height="115"></canvas>
+      <div style="margin-top:8px;font-size:0.72rem;color:var(--text3);">Based on 12-month historical trend</div>
+    </div>
+
+    <!-- Profit Analysis -->
+    <div class="card">
+      <div class="card-header"><h3>📊 Profit Analysis</h3></div>
+      <canvas id="chart-profit-donut" height="140"></canvas>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">
+        <div style="background:var(--bg3);border-radius:8px;padding:8px;text-align:center;">
+          <div style="font-size:0.68rem;color:var(--text3);">Best Product</div>
+          <div style="font-weight:700;font-size:0.8rem;margin-top:2px;" id="best-product">—</div>
+        </div>
+        <div style="background:var(--bg3);border-radius:8px;padding:8px;text-align:center;">
+          <div style="font-size:0.68rem;color:var(--text3);">Highest Margin</div>
+          <div style="font-weight:700;font-size:0.8rem;margin-top:2px;" id="best-margin">—</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ══ MONTHLY SALES TREND CHART ══ -->
+  <div class="card mb-24">
+    <div class="card-header">
+      <h3>📈 Monthly Sales Trend & Forecast</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button class="tab-btn active" onclick="setForecast(3,this)">+3 Month</button>
+        <button class="tab-btn" onclick="setForecast(6,this)">+6 Month</button>
+        <button class="tab-btn" onclick="setForecast(12,this)">+12 Month</button>
+        <button class="xbtn" style="background:#217346;color:#fff;" onclick="exportForecastExcel()">📥 Excel</button>
+      </div>
+    </div>
+    <canvas id="chart-trend" height="155"></canvas>
+  </div>
+
+  <!-- ══ CHARTS ROW 1 ══ -->
+  <div class="two-col">
+    <div class="card">
+      <div class="card-header"><h3>📊 Profit by Category</h3>
+        <button class="xbtn" style="background:var(--primary);color:#fff;" onclick="exportCategoryExcel()">📥 Excel</button>
+      </div>
+      <canvas id="chart-cat-profit" height="200"></canvas>
+    </div>
+    <div class="card">
+      <div class="card-header"><h3>🥧 Stock Distribution</h3></div>
+      <canvas id="chart-stock-pie" height="200"></canvas>
+    </div>
+  </div>
+
+  <!-- ══ CHARTS ROW 2 ══ -->
+  <div class="three-col">
+    <div class="card">
+      <div class="card-header"><h3>↕️ Incoming vs Outgoing</h3></div>
+      <canvas id="chart-inout" height="200"></canvas>
+    </div>
+    <div class="card">
+      <div class="card-header"><h3>🏆 Top 8 Products</h3></div>
+      <canvas id="chart-top8" height="200"></canvas>
+    </div>
+    <div class="card">
+      <div class="card-header"><h3>💰 Revenue vs Cost</h3></div>
+      <canvas id="chart-revcost" height="200"></canvas>
+    </div>
+  </div>
+
+  <!-- ══ EXPORT PANEL ══ -->
+  <div class="card mb-24">
+    <div class="card-header"><h3>📥 Export Options</h3></div>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;">
+      <button class="xbtn" style="background:#217346;color:#fff;padding:8px 16px;font-size:0.82rem;" onclick="exportToExcel()">📥 Full Workbook (12 sheets)</button>
+      <button class="xbtn" style="background:#1e6eb5;color:#fff;padding:8px 16px;font-size:0.82rem;" onclick="exportProductsExcel()">📦 Products Excel</button>
+      <button class="xbtn" style="background:#7c3aed;color:#fff;padding:8px 16px;font-size:0.82rem;" onclick="exportForecastExcel()">🔮 Forecast Excel</button>
+      <button class="xbtn" style="background:#d97706;color:#fff;padding:8px 16px;font-size:0.82rem;" onclick="exportBudgetExcel()">💰 Budget Excel</button>
+      <button class="xbtn" style="background:#dc2626;color:#fff;padding:8px 16px;font-size:0.82rem;" onclick="exportToPDF()">📄 PDF Report</button>
+      <button class="xbtn" style="background:#0891b2;color:#fff;padding:8px 16px;font-size:0.82rem;" onclick="exportToCSV()">📋 CSV</button>
+      <button class="xbtn" style="background:#059669;color:#fff;padding:8px 16px;font-size:0.82rem;" onclick="exportProfitExcel()">📈 Profit Excel</button>
+      <button class="xbtn" style="background:#6366f1;color:#fff;padding:8px 16px;font-size:0.82rem;" onclick="exportStockExcel()">📊 Stock Excel</button>
+      <button class="xbtn" style="background:#0f172a;color:#06b6d4;border:1.5px solid #06b6d4;padding:8px 16px;font-size:0.82rem;" onclick="exportChartsAsPNG()">🖼️ Charts as PNG</button>
+      <button class="xbtn" style="background:#059669;color:#fff;padding:8px 16px;font-size:0.82rem;border:none;" onclick="exportDashboardChartsExcel()">📊 Charts in Excel (with Images)</button>
+    </div>
+  </div>
+
+  <!-- ══ LOW STOCK TABLE ══ -->
+  <div class="card mb-24">
+    <div class="card-header"><h3>⚠️ Low Stock & Reorder Alerts</h3>
+      <span class="badge badge-warning" id="low-count">0 items</span>
+    </div>
+    <div class="table-wrapper">
+      <table><thead><tr>
+        <th>Product ID</th><th>Name</th><th>Category</th>
+        <th>Stock</th><th>Min Stock</th><th>Reorder Level</th><th>Status</th>
+      </tr></thead>
+      <tbody id="tbl-lowstock"><tr><td colspan="7" class="text-center text-muted">Loading...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ══ ALL PRODUCTS TABLE ══ -->
+  <div class="card">
+    <div class="card-header">
+      <h3>📦 All Products</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <select id="cat-filter" class="form-control" style="width:145px;" onchange="renderProductTable()">
+          <option value="">All Categories</option>
+        </select>
+        <select id="sort-by" class="form-control" style="width:160px;" onchange="renderProductTable()">
+          <option value="name">Sort: Name A-Z</option>
+          <option value="profit">Sort: Profit ↓</option>
+          <option value="stock">Sort: Stock ↓</option>
+          <option value="margin">Sort: Margin ↓</option>
+          <option value="value">Sort: Sales Value ↓</option>
+        </select>
+        <button class="btn btn-sm btn-outline" onclick="exportToCSV()">📋 CSV</button>
+        <button class="btn btn-sm btn-primary" onclick="exportProductsExcel()">📥 Excel</button>
+      </div>
+    </div>
+    <div class="table-wrapper">
+      <table><thead><tr>
+        <th>ID</th><th>Name</th><th>Category</th><th>Buy ₹</th>
+        <th>Sell ₹</th><th>Profit/Unit</th><th>Margin%</th>
+        <th>Stock</th><th>Sales Value</th><th>Turnover</th><th>Status</th>
+      </tr></thead>
+      <tbody id="tbl-products"><tr><td colspan="11" class="text-center text-muted">Loading...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+</main>
+
+<!-- Budget Modal -->
+<div id="budget-modal" style="display:none;position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,0.6);overflow-y:auto;">
+  <div style="max-width:500px;margin:60px auto;background:var(--card);border-radius:16px;padding:28px;border:1px solid var(--border);">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
+      <h3 style="margin:0;">💰 Set Budget</h3>
+      <button onclick="closeBudgetModal()" class="btn btn-sm btn-outline">✕</button>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Total Annual Budget (₹)</label>
+      <input type="number" id="bgt-input" class="form-control" placeholder="e.g. 2500000"/>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Amount Already Spent (₹)</label>
+      <input type="number" id="spent-input" class="form-control" placeholder="e.g. 1680000"/>
+    </div>
+    <div id="cat-bgt-inputs"></div>
+    <button class="btn btn-primary btn-full" style="margin-top:16px;" onclick="saveBudgetData()">💾 Save Budget</button>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="db.js"></script>
+<script src="auth.js"></script>
+<script src="alerts.js"></script>
+<script src="export.js"></script>
+
+<script>
+/* ── State ── */
+let G_products=[], G_incoming=[], G_outgoing=[], G_budget=null, G_monthly=[], G_fwd=3;
+const CH={};
+
+/* ── Boot ── */
+function setLoadMsg(msg){ document.getElementById('loading-msg').textContent=msg; }
+function hideLoader(){ document.getElementById('loading-overlay').classList.add('hidden'); }
+
+const _loaderTimeout = setTimeout(() => { hideLoader(); }, 12000);
+
+requireAuth(async (user) => {
+  document.getElementById('dashboard-date').textContent =
+    new Date().toLocaleDateString('en-IN',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+  setLoadMsg('Checking inventory data...');
+  try {
+    await seedDefaultData(user.uid);
+    setLoadMsg('Fetching inventory...');
+    const [products, incoming, outgoing, budget, monthly] = await Promise.all([
+      getProducts(), getIncomingStock(), getOutgoingStock(), getBudget(), getMonthlySales()
+    ]);
+    G_products = products;
+    G_incoming = incoming;
+    G_outgoing = outgoing;
+    G_budget   = budget;
+    G_monthly  = (monthly && monthly.length > 0) ? monthly : DEFAULT_MONTHLY_SALES;
+  } catch(e) {
+    console.error('Fetch error:', e);
+    G_monthly = DEFAULT_MONTHLY_SALES;
+    G_budget  = DEFAULT_BUDGET;
+  }
+  setLoadMsg('Rendering dashboard...');
+  try {
+    updateKPIs(); renderBudget(); renderForecastCard(); renderMonthlyTrend();
+    renderAllCharts(); renderProfitAnalysis(); populateCatFilter();
+    renderProductTable(); renderLowStockTable(); checkAlerts(G_products);
+  } catch(e) { console.error('Render error:', e); }
+  clearTimeout(_loaderTimeout);
+  hideLoader();
+  listenToProducts(async (products) => {
+    if(!products || !products.length) return;
+    G_products = products;
+    try { updateKPIs(); renderAllCharts(); renderProfitAnalysis(); renderProductTable(); renderLowStockTable(); checkAlerts(products); }
+    catch(e) { console.error('Live update error:', e); }
+  });
+});
+
+/* ── Format helpers ── */
+function fmt(n){
+  n=Number(n);
+  if(n>=10000000) return (n/10000000).toFixed(2)+'Cr';
+  if(n>=100000)   return (n/100000).toFixed(2)+'L';
+  if(n>=1000)     return (n/1000).toFixed(1)+'K';
+  return n.toFixed(0);
+}
+
+/* ── KPI Update ── */
+function updateKPIs(){
+  const kpi=calculateKPIs(G_products);
+  const totalIn =G_incoming.reduce((s,r)=>s+Number(r.quantity||0),0);
+  const totalOut=G_outgoing.reduce((s,r)=>s+Number(r.quantity||0),0);
+
+  let margins=[], turnovers=[];
+  G_products.forEach(p=>{
+    const b=Number(p.buyPrice||0),s=Number(p.sellPrice||0);
+    if(b>0){ margins.push(((s-b)/b)*100); turnovers.push(s/b); }
+  });
+  const avgMargin   = margins.length ? (margins.reduce((a,b)=>a+b,0)/margins.length).toFixed(1) : 0;
+  const avgTurnover = turnovers.length ? (turnovers.reduce((a,b)=>a+b,0)/turnovers.length).toFixed(2) : 0;
+  const roi = kpi.totalPurchaseVal>0 ? ((kpi.totalProfit/kpi.totalPurchaseVal)*100).toFixed(1) : 0;
+  const holding = (Number(kpi.totalPurchaseVal)*0.02).toFixed(0);
+
+  const catProfit={};
+  G_products.forEach(p=>{ const c=p.category||'Other';
+    catProfit[c]=(catProfit[c]||0)+(Number(p.sellPrice||0)-Number(p.buyPrice||0))*Number(p.currentStock||p.initialStock||0); });
+  const topCat=Object.entries(catProfit).sort((a,b)=>b[1]-a[1])[0];
+
+  set('kpi-products', kpi.totalProducts);
+  set('kpi-stock',    Number(kpi.totalStock).toLocaleString());
+  set('kpi-sales',    '₹'+fmt(kpi.totalSalesVal));
+  set('kpi-profit',   '₹'+fmt(kpi.totalProfit));
+  set('kpi-purchase', '₹'+fmt(kpi.totalPurchaseVal));
+  set('kpi-margin',   avgMargin+'%');
+  set('kpi-turnover', avgTurnover+'x');
+  set('kpi-roi',      roi+'%');
+  set('kpi-lowstock', kpi.lowStock);
+  set('kpi-outstock', kpi.outOfStock);
+  set('kpi-incoming', totalIn.toLocaleString());
+  set('kpi-outgoing', totalOut.toLocaleString());
+  set('kpi-topcat',   topCat ? topCat[0] : '—');
+  set('kpi-holding',  '₹'+fmt(holding));
+
+  const ps=document.getElementById('kpi-profit-sub');
+  if(ps){ ps.textContent=Number(kpi.totalProfit)>=0?'▲ Profitable':'▼ Loss';
+    ps.className='kpi-sub '+(Number(kpi.totalProfit)>=0?'up':'down'); }
+}
+
+function set(id,v){ const el=document.getElementById(id); if(el) el.textContent=v; }
+
+/* ── Budget ── */
+function renderBudget(){
+  const b=G_budget||DEFAULT_BUDGET;
+  const total=Number(b.totalBudget||0), spent=Number(b.spentBudget||0);
+  const rem=total-spent, pct=total>0?Math.min((spent/total)*100,100):0;
+  const circum=2*Math.PI*36;
+  const offset=circum*(1-pct/100);
+  const color=pct>90?'#ef4444':pct>70?'#f59e0b':'#4f46e5';
+
+  document.getElementById('bgt-circle').setAttribute('stroke-dashoffset', offset.toFixed(1));
+  document.getElementById('bgt-circle').setAttribute('stroke', color);
+  set('bgt-pct',   pct.toFixed(0)+'%');
+  set('bgt-total', '₹'+Number(total).toLocaleString());
+  set('bgt-spent', '₹'+Number(spent).toLocaleString());
+  set('bgt-rem',   '₹'+Number(rem).toLocaleString());
+  const bar=document.getElementById('bgt-bar');
+  if(bar){ bar.style.width=pct.toFixed(1)+'%'; bar.style.background=color; }
+
+  // Category bars
+  const cats=b.categoryBudgets||{};
+  const catSpend={};
+  G_products.forEach(p=>{ const c=p.category||'Other';
+    catSpend[c]=(catSpend[c]||0)+Number(p.buyPrice||0)*Number(p.currentStock||p.initialStock||0); });
+  const html=Object.entries(cats).slice(0,6).map(([cat,bgt])=>{
+    const sp=catSpend[cat]||0, p2=bgt>0?Math.min((sp/bgt)*100,100):0;
+    const c2=p2>90?'#ef4444':p2>70?'#f59e0b':'#10b981';
+    return `<div style="margin-bottom:5px;">
+      <div style="display:flex;justify-content:space-between;"><span>${cat}</span>
+        <span style="color:var(--text3);">₹${fmt(sp)}/₹${fmt(bgt)}</span></div>
+      <div class="pbar"><div class="pbar-fill" style="width:${p2.toFixed(1)}%;background:${c2};"></div></div>
+    </div>`;
+  }).join('');
+  const el=document.getElementById('cat-budget-bars'); if(el) el.innerHTML=html;
+}
+
+/* ── Forecast Card ── */
+function renderForecastCard(){
+  const ms=G_monthly.length?G_monthly:DEFAULT_MONTHLY_SALES;
+  const revenues=ms.map(m=>Number(m.revenue||0));
+  const fcast=linearForecast(revenues,3);
+  const fLabels=['Jan*','Feb*','Mar*'];
+  const lastRev=revenues[revenues.length-1]||1;
+
+  const el=document.getElementById('forecast-boxes');
+  if(el) el.innerHTML=fcast.map((v,i)=>`
+    <div style="flex:1;background:var(--bg3);border-radius:8px;padding:8px;text-align:center;">
+      <div style="font-size:0.68rem;color:var(--text3);">${fLabels[i]}</div>
+      <div style="font-weight:800;font-size:0.9rem;color:var(--accent);">₹${fmt(v)}</div>
+      <div style="font-size:0.65rem;color:${v>=lastRev?'#10b981':'#ef4444'};">
+        ${v>=lastRev?'▲':'▼'}${Math.abs(((v/lastRev-1)*100)).toFixed(1)}%</div>
+    </div>`).join('');
+
+  // Mini chart
+  destroyChart('chart-mini-forecast');
+  const ctx=document.getElementById('chart-mini-forecast');
+  if(!ctx) return;
+  const labels=ms.map(m=>m.month.split('-')[0]).concat(fLabels);
+  const actual=revenues.concat([null,null,null]);
+  const fData=Array(revenues.length).fill(null).concat(fcast);
+  CH['chart-mini-forecast']=new Chart(ctx.getContext('2d'),{
+    type:'line',
+    data:{labels,datasets:[
+      {label:'Actual',data:actual,borderColor:'#4f46e5',backgroundColor:'rgba(79,70,229,0.07)',fill:true,tension:0.4,pointRadius:2},
+      {label:'Forecast',data:fData,borderColor:'#f59e0b',borderDash:[4,3],fill:false,tension:0.4,pointRadius:3,pointBackgroundColor:'#f59e0b'}
+    ]},
+    options:{responsive:true,plugins:{legend:{display:false}},
+      scales:{x:{ticks:{font:{size:8}}},y:{ticks:{callback:v=>'₹'+fmt(v),font:{size:8}},beginAtZero:false}}}
+  });
+}
+
+/* ── Monthly Trend Chart ── */
+function setForecast(n,btn){
+  G_fwd=n;
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  renderMonthlyTrend();
+}
+
+function renderMonthlyTrend(){
+  const ms=G_monthly.length?G_monthly:DEFAULT_MONTHLY_SALES;
+  const revenues =ms.map(m=>Number(m.revenue||0));
+  const profits  =ms.map(m=>Number(m.profit||0));
+  const purchases=ms.map(m=>Number(m.purchases||0));
+  const labels   =ms.map(m=>m.month);
+  const fRev  =linearForecast(revenues, G_fwd);
+  const fProf =linearForecast(profits,  G_fwd);
+  const fLabels=['Jan*','Feb*','Mar*','Apr*','May*','Jun*','Jul*','Aug*','Sep*','Oct*','Nov*','Dec*'].slice(0,G_fwd);
+  const allLbls=[...labels,...fLabels];
+  const pad=Array(ms.length).fill(null);
+
+  destroyChart('chart-trend');
+  const ctx=document.getElementById('chart-trend');
+  if(!ctx) return;
+  CH['chart-trend']=new Chart(ctx.getContext('2d'),{
+    type:'line',
+    data:{labels:allLbls,datasets:[
+      {label:'Revenue',data:[...revenues,...Array(G_fwd).fill(null)],borderColor:'#4f46e5',backgroundColor:'rgba(79,70,229,0.07)',fill:true,tension:0.4,pointRadius:3},
+      {label:'Forecast Revenue',data:[...pad,...fRev],borderColor:'#f59e0b',borderDash:[6,4],fill:false,tension:0.4,pointRadius:4},
+      {label:'Profit',data:[...profits,...Array(G_fwd).fill(null)],borderColor:'#10b981',backgroundColor:'rgba(16,185,129,0.05)',fill:true,tension:0.4,pointRadius:3},
+      {label:'Forecast Profit',data:[...pad,...fProf],borderColor:'#06b6d4',borderDash:[6,4],fill:false,tension:0.4,pointRadius:4},
+      {label:'Purchases',data:[...purchases,...Array(G_fwd).fill(null)],borderColor:'#ef4444',backgroundColor:'rgba(239,68,68,0.04)',fill:true,tension:0.4,pointRadius:2},
+    ]},
+    options:{responsive:true,plugins:{legend:{position:'top',labels:{font:{size:10},boxWidth:12}}},
+      scales:{y:{ticks:{callback:v=>'₹'+fmt(v)},beginAtZero:false}}}
+  });
+}
+
+/* ── Profit Donut ── */
+function renderProfitAnalysis(){
+  const kpi=calculateKPIs(G_products);
+  const profit=Number(kpi.totalProfit), cost=Number(kpi.totalPurchaseVal);
+
+  destroyChart('chart-profit-donut');
+  const ctx=document.getElementById('chart-profit-donut');
+  if(ctx) CH['chart-profit-donut']=new Chart(ctx.getContext('2d'),{
+    type:'doughnut',
+    data:{labels:['Profit','Purchase Cost'],datasets:[{
+      data:[Math.max(profit,0), cost],
+      backgroundColor:['rgba(16,185,129,0.85)','rgba(239,68,68,0.65)'],borderWidth:0
+    }]},
+    options:{responsive:true,cutout:'68%',plugins:{legend:{position:'bottom',labels:{font:{size:10},boxWidth:10}}}}
+  });
+
+  // Best product
+  const sorted=[...G_products].sort((a,b)=>
+    (Number(b.sellPrice||0)-Number(b.buyPrice||0))*Number(b.currentStock||b.initialStock||0)-
+    (Number(a.sellPrice||0)-Number(a.buyPrice||0))*Number(a.currentStock||a.initialStock||0));
+  if(sorted.length){
+    set('best-product',(sorted[0].name||'').substring(0,14));
+    const margins=G_products.map(p=>{const b=Number(p.buyPrice||0),s=Number(p.sellPrice||0);return b>0?(s-b)/b*100:0;});
+    set('best-margin',Math.max(...margins).toFixed(1)+'%');
+  }
+}
+
+/* ── All Charts ── */
+function renderAllCharts(){
+  const products=G_products, incoming=G_incoming, outgoing=G_outgoing;
+
+  // Category profit bar
+  const catP={};
+  products.forEach(p=>{const c=p.category||'Other';
+    catP[c]=(catP[c]||0)+(Number(p.sellPrice||0)-Number(p.buyPrice||0))*Number(p.currentStock||p.initialStock||0);});
+  makeBar('chart-cat-profit', Object.keys(catP), Object.values(catP).map(v=>+v.toFixed(0)), '₹');
+
+  // Stock pie
+  const catS={};
+  products.forEach(p=>{const c=p.category||'Other'; catS[c]=(catS[c]||0)+Number(p.currentStock||p.initialStock||0);});
+  destroyChart('chart-stock-pie');
+  const ctxP=document.getElementById('chart-stock-pie');
+  if(ctxP) CH['chart-stock-pie']=new Chart(ctxP.getContext('2d'),{
+    type:'doughnut',
+    data:{labels:Object.keys(catS),datasets:[{data:Object.values(catS),
+      backgroundColor:['#4f46e5','#06b6d4','#10b981','#f59e0b','#ef4444','#a855f7','#ec4899','#f97316','#14b8a6'],borderWidth:2,borderColor:'#1e293b'}]},
+    options:{responsive:true,plugins:{legend:{position:'bottom',labels:{font:{size:9},boxWidth:9}}}}
+  });
+
+  // In vs Out
+  const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function agg(arr){const a=Array(12).fill(0);
+    arr.forEach(r=>{const d=r.date?new Date(r.date):null;if(d) a[d.getMonth()]+=Number(r.quantity||0);});return a;}
+  destroyChart('chart-inout');
+  const ctxI=document.getElementById('chart-inout');
+  if(ctxI) CH['chart-inout']=new Chart(ctxI.getContext('2d'),{
+    type:'bar',data:{labels:months,datasets:[
+      {label:'Incoming',data:agg(incoming),backgroundColor:'rgba(16,185,129,0.75)',borderRadius:3},
+      {label:'Outgoing',data:agg(outgoing),backgroundColor:'rgba(239,68,68,0.75)',borderRadius:3}]},
+    options:{responsive:true,plugins:{legend:{position:'top',labels:{font:{size:10},boxWidth:10}}},scales:{y:{beginAtZero:true}}}
+  });
+
+  // Top 8 products
+  const top8=[...products].sort((a,b)=>
+    Number(b.sellPrice||0)*Number(b.currentStock||b.initialStock||0)-
+    Number(a.sellPrice||0)*Number(a.currentStock||a.initialStock||0)).slice(0,8);
+  destroyChart('chart-top8');
+  const ctxT=document.getElementById('chart-top8');
+  if(ctxT) CH['chart-top8']=new Chart(ctxT.getContext('2d'),{
+    type:'bar',
+    data:{labels:top8.map(p=>(p.name||'').substring(0,13)),
+      datasets:[{label:'Sales Value',data:top8.map(p=>+(Number(p.sellPrice||0)*Number(p.currentStock||p.initialStock||0)).toFixed(0)),
+      backgroundColor:'rgba(79,70,229,0.78)',borderRadius:4}]},
+    options:{indexAxis:'y',responsive:true,plugins:{legend:{display:false}},scales:{x:{ticks:{callback:v=>'₹'+fmt(v),font:{size:9}}}}}
+  });
+
+  // Revenue vs Cost
+  const rev=products.reduce((s,p)=>s+Number(p.sellPrice||0)*Number(p.currentStock||p.initialStock||0),0);
+  const cost=products.reduce((s,p)=>s+Number(p.buyPrice||0)*Number(p.currentStock||p.initialStock||0),0);
+  makeBar('chart-revcost',['Revenue','Purchase Cost','Profit'],[+rev.toFixed(0),+cost.toFixed(0),+(rev-cost).toFixed(0)],'₹',
+    ['rgba(79,70,229,0.85)','rgba(239,68,68,0.75)','rgba(16,185,129,0.85)']);
+}
+
+function makeBar(id, labels, data, prefix, colors){
+  destroyChart(id);
+  const ctx=document.getElementById(id); if(!ctx) return;
+  CH[id]=new Chart(ctx.getContext('2d'),{
+    type:'bar',
+    data:{labels,datasets:[{label:'Value',data,
+      backgroundColor:colors||['#4f46e5','#06b6d4','#10b981','#f59e0b','#ef4444','#a855f7','#ec4899','#f97316','#14b8a6'],borderRadius:5}]},
+    options:{responsive:true,plugins:{legend:{display:false}},scales:{y:{ticks:{callback:v=>prefix+fmt(v),font:{size:9}},beginAtZero:true}}}
+  });
+}
+
+function destroyChart(id){ if(CH[id]){CH[id].destroy();delete CH[id];} }
+
+/* ── Tables ── */
+function populateCatFilter(){
+  const cats=[...new Set(G_products.map(p=>p.category).filter(Boolean))].sort();
+  const sel=document.getElementById('cat-filter'); if(!sel) return;
+  const cur=sel.value;
+  sel.innerHTML='<option value="">All Categories</option>'+cats.map(c=>`<option value="${c}"${c===cur?' selected':''}>${c}</option>`).join('');
+}
+
+function renderProductTable(){
+  const catF=document.getElementById('cat-filter')?.value||'';
+  const sortF=document.getElementById('sort-by')?.value||'name';
+  let rows=catF?G_products.filter(p=>p.category===catF):[...G_products];
+  rows.sort((a,b)=>{
+    if(sortF==='profit') return (Number(b.sellPrice||0)-Number(b.buyPrice||0))-(Number(a.sellPrice||0)-Number(a.buyPrice||0));
+    if(sortF==='stock')  return Number(b.currentStock||b.initialStock||0)-Number(a.currentStock||a.initialStock||0);
+    if(sortF==='margin'){const ma=Number(a.buyPrice||1),mb=Number(b.buyPrice||1);
+      return ((Number(b.sellPrice||0)-mb)/mb)-((Number(a.sellPrice||0)-ma)/ma);}
+    if(sortF==='value')  return Number(b.sellPrice||0)*Number(b.currentStock||b.initialStock||0)-
+                                Number(a.sellPrice||0)*Number(a.currentStock||a.initialStock||0);
+    return (a.name||'').localeCompare(b.name||'');
+  });
+  const tbody=document.getElementById('tbl-products');
+  if(!rows.length){tbody.innerHTML='<tr><td colspan="11" class="text-center text-muted">No products found.</td></tr>';return;}
+  tbody.innerHTML=rows.map(p=>{
+    const s=Number(p.currentStock??p.initialStock??0),b=Number(p.buyPrice||0),sell=Number(p.sellPrice||0);
+    const profit=sell-b, margin=b>0?((profit/b)*100).toFixed(1):0;
+    const salesVal=s*sell, turnover=b>0?(sell/b).toFixed(2):'—';
+    const min=Number(p.minStock||0);
+    let badge='<span class="badge badge-success">✅</span>';
+    if(s===0) badge='<span class="badge badge-danger">🚫 Out</span>';
+    else if(s<=min) badge='<span class="badge badge-warning">⚠️ Low</span>';
+    return `<tr>
+      <td class="font-mono text-sm">${p.productId||'—'}</td>
+      <td><strong>${p.name||'—'}</strong></td>
+      <td>${p.category||'—'}</td>
+      <td>₹${b.toLocaleString()}</td>
+      <td>₹${sell.toLocaleString()}</td>
+      <td class="${profit>=0?'text-success':'text-danger'}">₹${profit.toLocaleString()}</td>
+      <td class="${Number(margin)>30?'text-success':Number(margin)>10?'text-warning':'text-danger'}">${margin}%</td>
+      <td>${s.toLocaleString()}</td>
+      <td>₹${fmt(salesVal)}</td>
+      <td>${turnover}</td>
+      <td>${badge}</td>
+    </tr>`;
+  }).join('');
+}
+
+function renderLowStockTable(){
+  const low=G_products.filter(p=>{const s=Number(p.currentStock??p.initialStock??0);return s===0||s<=Number(p.minStock||0);});
+  set('low-count', low.length+' items');
+  const tbody=document.getElementById('tbl-lowstock');
+  if(!low.length){tbody.innerHTML='<tr><td colspan="7" class="text-center text-success">✅ All stock levels healthy!</td></tr>';return;}
+  tbody.innerHTML=low.map(p=>{
+    const s=Number(p.currentStock??p.initialStock??0);
+    const badge=s===0?'<span class="badge badge-danger">🚫 Out</span>':'<span class="badge badge-warning">⚠️ Low</span>';
+    return `<tr>
+      <td class="font-mono">${p.productId||'—'}</td>
+      <td><strong>${p.name||'—'}</strong></td>
+      <td>${p.category||'—'}</td>
+      <td class="text-danger"><strong>${s}</strong></td>
+      <td>${p.minStock||0}</td><td>${p.reorderLevel||0}</td><td>${badge}</td>
+    </tr>`;
+  }).join('');
+}
+
+/* ── Search ── */
+function globalSearch(q){
+  if(!q){renderProductTable();return;}
+  const ql=q.toLowerCase();
+  const orig=G_products;
+  G_products=orig.filter(p=>
+    (p.name||'').toLowerCase().includes(ql)||(p.productId||'').toLowerCase().includes(ql)||(p.category||'').toLowerCase().includes(ql));
+  renderProductTable();
+  G_products=orig;
+}
+
+/* ── Alerts ── */
+function toggleAlertsPanel(){document.getElementById('alerts-panel').classList.toggle('hidden');}
+
+/* ── Budget Modal ── */
+function openBudgetModal(){
+  const b=G_budget||DEFAULT_BUDGET;
+  document.getElementById('bgt-input').value=b.totalBudget||2500000;
+  document.getElementById('spent-input').value=b.spentBudget||0;
+  const cats=[...new Set(G_products.map(p=>p.category).filter(Boolean))];
+  const catBgts=b.categoryBudgets||{};
+  document.getElementById('cat-bgt-inputs').innerHTML=
+    '<div style="font-weight:600;margin:12px 0 8px;font-size:0.85rem;">Category Budgets (₹)</div>'+
+    cats.map(c=>`<div class="form-group" style="margin-top:6px;">
+      <label class="form-label">${c}</label>
+      <input type="number" class="form-control" id="cb-${c.replace(/\s&/g,'_')}" value="${catBgts[c]||100000}"/>
+    </div>`).join('');
+  document.getElementById('budget-modal').style.display='block';
+}
+function closeBudgetModal(){document.getElementById('budget-modal').style.display='none';}
+async function saveBudgetData(){
+  const cats=[...new Set(G_products.map(p=>p.category).filter(Boolean))];
+  const catB={};
+  cats.forEach(c=>{const el=document.getElementById('cb-'+c.replace(/\s&/g,'_'));if(el) catB[c]=Number(el.value)||0;});
+  const data={totalBudget:Number(document.getElementById('bgt-input').value)||0,
+    spentBudget:Number(document.getElementById('spent-input').value)||0, categoryBudgets:catB};
+  // Optimistic UI: update local state & close immediately, save in background
+  G_budget=data; renderBudget(); closeBudgetModal();
+  showToast('⏳ Saving budget...','info');
+  try { await saveBudget(data); showToast('✅ Budget saved!','success'); }
+  catch(e) { showToast('❌ Budget save failed: '+e.message,'danger'); }
+}
+
+/* ── Named exports (called from buttons) ── */
+async function exportProductsExcel(){
+  const wb=XLSX.utils.book_new();
+  const rows=G_products.map((p,i)=>{
+    const b=Number(p.buyPrice||0),s=Number(p.sellPrice||0),st=Number(p.currentStock||p.initialStock||0);
+    return {'No':i+1,'Product ID':p.productId||'','Name':p.name||'','Category':p.category||'','Supplier':p.supplier||'',
+      'Buy Price':b,'Sell Price':s,'Profit/Unit':+(s-b).toFixed(2),
+      'Margin%':b>0?(((s-b)/b)*100).toFixed(1)+'%':'0%','Stock':st,
+      'Min Stock':Number(p.minStock||0),'Reorder':Number(p.reorderLevel||0),
+      'Sales Value':+(s*st).toFixed(2),'Purchase Value':+(b*st).toFixed(2),
+      'Status':st===0?'Out of Stock':st<=Number(p.minStock||0)?'Low Stock':'In Stock'};
+  });
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'Products');
+  XLSX.writeFile(wb,'InvenTrack_Products.xlsx');
+  showToast('✅ Products Excel downloaded!','success');
+}
+
+async function exportForecastExcel(){
+  const ms=G_monthly.length?G_monthly:DEFAULT_MONTHLY_SALES;
+  const revenues=ms.map(m=>Number(m.revenue||0));
+  const fcast6=linearForecast(revenues,6);
+  const ma3=movingAverage(revenues,3), exp=exponentialSmoothing(revenues,0.3);
+  const wb=XLSX.utils.book_new();
+  const hist=ms.map((m,i)=>({Month:m.month,Revenue:m.revenue,Purchases:m.purchases,Profit:m.profit,
+    Units:m.units,'3MA':ma3[i]||'','Exp Smooth':exp[i]||'',
+    'Growth%':i>0?((m.revenue/ms[i-1].revenue-1)*100).toFixed(1)+'%':'—'}));
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(hist),'Historical Sales');
+  const fRows=['Jan-2026','Feb-2026','Mar-2026','Apr-2026','May-2026','Jun-2026'].map((m,i)=>({
+    Month:m,'Forecast Revenue':fcast6[i],'Forecast Profit':+(fcast6[i]*0.32).toFixed(0),
+    'vs Last Month':i===0?((fcast6[0]/revenues[revenues.length-1]-1)*100).toFixed(1)+'%':((fcast6[i]/fcast6[i-1]-1)*100).toFixed(1)+'%'}));
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(fRows),'6-Month Forecast');
+  XLSX.writeFile(wb,'InvenTrack_Forecast.xlsx');
+  showToast('✅ Forecast Excel downloaded!','success');
+}
+
+async function exportBudgetExcel(){
+  const b=G_budget||DEFAULT_BUDGET;
+  const rows=[
+    ['InvenTrack Budget Analysis'],['Generated',new Date().toLocaleString('en-IN')],[''],
+    ['Metric','Value'],['Total Budget','₹'+Number(b.totalBudget||0).toLocaleString()],
+    ['Spent','₹'+Number(b.spentBudget||0).toLocaleString()],
+    ['Remaining','₹'+(Number(b.totalBudget||0)-Number(b.spentBudget||0)).toLocaleString()],
+    ['Utilization',((Number(b.spentBudget||0)/Number(b.totalBudget||1))*100).toFixed(1)+'%'],[''],
+    ['Category','Budget','Spent','Remaining'],
+    ...Object.entries(b.categoryBudgets||{}).map(([c,bgt])=>{
+      const sp=G_products.filter(p=>p.category===c).reduce((s,p)=>s+Number(p.buyPrice||0)*Number(p.currentStock||p.initialStock||0),0);
+      return [c,bgt,+sp.toFixed(0),+(bgt-sp).toFixed(0)];
+    })
+  ];
+  const wb=XLSX.utils.book_new();
+  const ws=XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols']=[{wch:22},{wch:16},{wch:16},{wch:16}];
+  XLSX.utils.book_append_sheet(wb,ws,'Budget Analysis');
+  XLSX.writeFile(wb,'InvenTrack_Budget.xlsx');
+  showToast('✅ Budget Excel downloaded!','success');
+}
+
+async function exportCategoryExcel(){
+  const catMap={};
+  G_products.forEach(p=>{const c=p.category||'Other',b=Number(p.buyPrice||0),s=Number(p.sellPrice||0),st=Number(p.currentStock||p.initialStock||0);
+    if(!catMap[c]) catMap[c]={count:0,stock:0,buyVal:0,sellVal:0,profit:0};
+    catMap[c].count++;catMap[c].stock+=st;catMap[c].buyVal+=b*st;catMap[c].sellVal+=s*st;catMap[c].profit+=(s-b)*st;});
+  const rows=Object.entries(catMap).map(([c,d])=>({Category:c,Products:d.count,'Total Stock':d.stock,
+    'Buy Value':+d.buyVal.toFixed(2),'Sales Value':+d.sellVal.toFixed(2),'Profit':+d.profit.toFixed(2),
+    'Margin%':d.buyVal>0?((d.profit/d.buyVal)*100).toFixed(1)+'%':'0%'}));
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'Category Analysis');
+  XLSX.writeFile(wb,'InvenTrack_Category.xlsx');
+  showToast('✅ Category Excel downloaded!','success');
+}
+
+async function exportProfitExcel(){
+  const rows=G_products.map(p=>{
+    const b=Number(p.buyPrice||0),s=Number(p.sellPrice||0),st=Number(p.currentStock||p.initialStock||0);
+    return {Product:p.name||'',Category:p.category||'','Buy Price':b,'Sell Price':s,
+      'Profit/Unit':+(s-b).toFixed(2),'Margin%':b>0?(((s-b)/b)*100).toFixed(1)+'%':'0%',
+      Stock:st,'Total Revenue':+(s*st).toFixed(2),'Total Cost':+(b*st).toFixed(2),
+      'Total Profit':+((s-b)*st).toFixed(2),'Turnover':b>0?(s/b).toFixed(2):'—',Status:s>=b?'Profit':'Loss'};
+  });
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'Profit Analysis');
+  XLSX.writeFile(wb,'InvenTrack_Profit.xlsx');
+  showToast('✅ Profit Excel downloaded!','success');
+}
+
+async function exportStockExcel(){
+  const rows=G_products.map(p=>{
+    const s=Number(p.currentStock||p.initialStock||0),m=Number(p.minStock||0),r=Number(p.reorderLevel||0);
+    return {Product:p.name||'',Category:p.category||'',Supplier:p.supplier||'',
+      'Current Stock':s,'Min Stock':m,'Reorder Level':r,'Stock Gap':s-m,
+      'Reorder Needed':s<=r?'YES':'No','Holding Cost':+(Number(p.buyPrice||0)*s*0.02).toFixed(2),
+      'Holding Value':+(Number(p.buyPrice||0)*s).toFixed(2),
+      Status:s===0?'OUT OF STOCK':s<=m?'LOW STOCK':'OK'};
+  });
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'Stock Analysis');
+  XLSX.writeFile(wb,'InvenTrack_Stock.xlsx');
+  showToast('✅ Stock Excel downloaded!','success');
+}
+</script>
+
+<script>
+/* ── Sidebar Toggle — Desktop collapse + Mobile slide ── */
+(function() {
+  // On desktop: track collapsed state in localStorage so it persists
+  function isMobile() { return window.innerWidth <= 768; }
+
+  function toggleSidebar() {
+    const sidebar = document.getElementById('sidebar');
+    const overlay = document.getElementById('sidebar-overlay');
+    const main    = document.querySelector('.main-content');
+    const topbar  = document.querySelector('.topbar');
+    const btn     = document.querySelector('.topbar-hamburger');
+
+    if (isMobile()) {
+      // Mobile: slide sidebar in from left with dark overlay
+      const isOpen = sidebar.classList.toggle('open');
+      overlay.classList.toggle('active', isOpen);
+    } else {
+      // Desktop: collapse sidebar, shift topbar and main content
+      const isCollapsed = document.body.classList.toggle('sidebar-collapsed');
+      localStorage.setItem('sidebarCollapsed', isCollapsed ? '1' : '0');
+      if (btn) btn.textContent = isCollapsed ? '☰' : '☰';
+    }
+  }
+
+  // Restore saved state on page load (desktop only)
+  function restoreSidebarState() {
+    if (!isMobile() && localStorage.getItem('sidebarCollapsed') === '1') {
+      document.body.classList.add('sidebar-collapsed');
+    }
+  }
+
+  // Close mobile sidebar when resizing to desktop
+  window.addEventListener('resize', () => {
+    if (!isMobile()) {
+      const sidebar = document.getElementById('sidebar');
+      const overlay = document.getElementById('sidebar-overlay');
+      sidebar.classList.remove('open');
+      overlay.classList.remove('active');
+    }
+  });
+
+  // Close mobile sidebar when clicking a nav link
+  document.addEventListener('DOMContentLoaded', () => {
+    restoreSidebarState();
+    document.querySelectorAll('.sidebar .nav-item').forEach(item => {
+      item.addEventListener('click', () => {
+        if (isMobile()) {
+          document.getElementById('sidebar').classList.remove('open');
+          document.getElementById('sidebar-overlay').classList.remove('active');
+        }
+      });
+    });
+  });
+
+  // Expose globally
+  window.toggleSidebar = toggleSidebar;
+})();
+</script>
+</body>
+</html>

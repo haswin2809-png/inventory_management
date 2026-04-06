@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<!--
+  FILE: reports.html
+  PURPOSE: Full Charts & Reports page with all analytics
+  CONNECTS TO: style.css, auth.js, db.js, charts.js, export.js
+-->
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reports — InvenTrack</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+</head>
+<body>
+<div id="toast-container"></div>
+<div class="sidebar-overlay" id="sidebar-overlay" onclick="toggleSidebar()"></div>
+
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-logo">
+    <div class="logo-icon">📦</div>
+    <div><div class="logo-text">InvenTrack</div><div class="logo-sub">Inventory System</div></div>
+  </div>
+  <div class="nav-section-title">Main</div>
+  <a href="dashboard.html"  class="nav-item"><span class="nav-icon">📊</span> Dashboard</a>
+  <a href="inventory.html"  class="nav-item"><span class="nav-icon">📦</span> Inventory</a>
+  <a href="reports.html"    class="nav-item active"><span class="nav-icon">📈</span> Reports & Charts</a>
+  <a href="what-if.html"    class="nav-item"><span class="nav-icon">🔮</span> What-If Analysis</a>
+  <div class="nav-section-title">Account</div>
+  <button class="nav-item" onclick="logoutUser()"><span class="nav-icon">🚪</span> Logout</button>
+  <div style="margin-top:auto;padding:16px 20px;border-top:1px solid var(--border);">
+    <div style="font-size:0.78rem;color:var(--text3);">Logged in as</div>
+    <div id="user-name" style="font-size:0.875rem;font-weight:600;"></div>
+  </div>
+</aside>
+
+<header class="topbar">
+  <div class="topbar-left">
+    <button class="topbar-hamburger" onclick="toggleSidebar()" style="background:none;border:none;color:var(--text);font-size:1.3rem;cursor:pointer;display:flex;align-items:center;padding:4px 8px;border-radius:6px;" title="Toggle Sidebar">☰</button>
+    <h3 style="margin:0;">📈 Reports & Analytics</h3>
+  </div>
+  <div class="topbar-right">
+    <button id="theme-toggle" style="background:none;border:none;font-size:1.2rem;cursor:pointer;">☀️</button>
+    <button class="btn btn-success btn-sm" onclick="exportToExcel()">📥 Excel</button>
+    <button class="btn btn-danger  btn-sm" onclick="exportToPDF()">📄 PDF</button>
+    <button class="btn btn-outline btn-sm" onclick="exportToCSV()">📋 CSV</button>
+  </div>
+</header>
+
+<main class="main-content">
+
+  <!-- Date Range Filter -->
+  <div class="card mb-24" style="background:var(--card2);">
+    <div class="flex-between flex-wrap gap-12">
+      <div class="flex gap-12 flex-wrap">
+        <div class="form-group" style="margin:0;">
+          <label class="form-label">Category</label>
+          <select id="r-category" class="form-control" style="width:140px;" onchange="refreshReports()">
+            <option value="">All Categories</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label class="form-label">Sort By</label>
+          <select id="r-sort" class="form-control" style="width:160px;" onchange="refreshReports()">
+            <option value="profit">Profit (High→Low)</option>
+            <option value="stock">Stock (High→Low)</option>
+            <option value="sales">Sales Value</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex gap-8">
+        <span class="badge badge-info" id="r-product-count">Loading...</span>
+        <button class="btn btn-sm btn-outline" onclick="refreshReports()">🔄 Refresh</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Advanced Analytics Cards ── -->
+  <div class="grid grid-4 mb-24" id="adv-kpi-cards">
+    <div class="stat-card blue">
+      <div class="stat-icon blue">🔄</div>
+      <div class="stat-value" id="r-turnover">—</div>
+      <div class="stat-label">Avg Turnover Ratio</div>
+    </div>
+    <div class="stat-card green">
+      <div class="stat-icon green">📊</div>
+      <div class="stat-value" id="r-avg-margin">—%</div>
+      <div class="stat-label">Avg Profit Margin</div>
+    </div>
+    <div class="stat-card amber">
+      <div class="stat-icon amber">💰</div>
+      <div class="stat-value" id="r-holding-cost">₹—</div>
+      <div class="stat-label">Total Holding Cost</div>
+    </div>
+    <div class="stat-card purple">
+      <div class="stat-icon purple">🏆</div>
+      <div class="stat-value" id="r-top-cat">—</div>
+      <div class="stat-label">Top Category</div>
+    </div>
+  </div>
+
+  <!-- ── All Charts (full page, bigger) ── -->
+  <div class="grid grid-2 mb-24">
+    <div class="card"><div class="card-header"><h3>📈 Sales Trend + Moving Average</h3></div>
+      <canvas id="chart-sales-trend" height="200"></canvas></div>
+    <div class="card"><div class="card-header"><h3>📊 Profit by Category</h3></div>
+      <canvas id="chart-profit-bar" height="200"></canvas></div>
+  </div>
+
+  <div class="grid grid-3 mb-24">
+    <div class="card"><div class="card-header"><h3>🥧 Stock Distribution</h3></div>
+      <canvas id="chart-stock-pie" height="220"></canvas></div>
+    <div class="card"><div class="card-header"><h3>↕️ Incoming vs Outgoing</h3></div>
+      <canvas id="chart-in-out" height="220"></canvas></div>
+    <div class="card"><div class="card-header"><h3>🏆 Top 8 Products</h3></div>
+      <canvas id="chart-top-products" height="220"></canvas></div>
+  </div>
+
+  <div class="grid grid-2 mb-24">
+    <div class="card"><div class="card-header"><h3>📅 Monthly Revenue</h3></div>
+      <canvas id="chart-monthly-revenue" height="200"></canvas></div>
+    <div class="card"><div class="card-header"><h3>🔮 3-Month Forecast</h3></div>
+      <canvas id="chart-forecast" height="200"></canvas></div>
+  </div>
+
+  <!-- ── Fast/Slow/Dead Stock Analysis ── -->
+  <div class="card mb-24">
+    <div class="card-header"><h3>⚡ Product Velocity Analysis</h3></div>
+    <p class="text-sm mb-16">
+      Products classified by sales velocity:
+      <span class="badge badge-success">Fast Moving</span>
+      <span class="badge badge-warning">Slow Moving</span>
+      <span class="badge badge-danger">Dead Stock</span>
+    </p>
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>Product</th><th>Category</th><th>Stock</th>
+            <th>Sales Value</th><th>Profit Margin</th><th>Turnover</th><th>Classification</th>
+          </tr>
+        </thead>
+        <tbody id="velocity-tbody">
+          <tr><td colspan="7" class="text-center text-muted">Loading...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ── Pivot-Style Summary ── -->
+  <div class="card">
+    <div class="card-header">
+      <h3>📊 Category Pivot Summary</h3>
+      <span class="badge badge-info">Excel-style Pivot Table</span>
+    </div>
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>Category</th><th>Products</th><th>Total Stock</th>
+            <th>Total Buy Value</th><th>Total Sales Value</th>
+            <th>Total Profit</th><th>Avg Margin</th>
+          </tr>
+        </thead>
+        <tbody id="pivot-tbody">
+          <tr><td colspan="7" class="text-center text-muted">Loading...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="db.js"></script>
+<script src="auth.js"></script>
+<script src="charts.js"></script>
+<script src="export.js"></script>
+
+<script>
+  let reportProducts = [], reportIncoming = [], reportOutgoing = [];
+
+  requireAuth(async () => {
+    listenToProducts(async (products) => {
+      reportProducts = products;
+      reportIncoming = await getIncomingStock();
+      reportOutgoing = await getOutgoingStock();
+      populateCategoryFilter(products);
+      refreshReports();
+    });
+  });
+
+  function populateCategoryFilter(products) {
+    const cats = [...new Set(products.map(p => p.category).filter(Boolean))];
+    const sel  = document.getElementById('r-category');
+    sel.innerHTML = '<option value="">All Categories</option>' +
+      cats.map(c => `<option value="${c}">${c}</option>`).join('');
+  }
+
+  function refreshReports() {
+    const catFilter = document.getElementById('r-category').value;
+    const sortBy    = document.getElementById('r-sort').value;
+
+    let filtered = catFilter
+      ? reportProducts.filter(p => p.category === catFilter)
+      : reportProducts;
+
+    // Sorting
+    filtered = [...filtered].sort((a, b) => {
+      if (sortBy === 'profit') {
+        return (Number(b.sellPrice||0) - Number(b.buyPrice||0)) -
+               (Number(a.sellPrice||0) - Number(a.buyPrice||0));
+      } else if (sortBy === 'stock') {
+        return Number(b.currentStock ?? b.initialStock ?? 0) -
+               Number(a.currentStock ?? a.initialStock ?? 0);
+      } else {
+        return Number(b.sellPrice||0) * Number(b.currentStock ?? b.initialStock ?? 0) -
+               Number(a.sellPrice||0) * Number(a.currentStock ?? a.initialStock ?? 0);
+      }
+    });
+
+    document.getElementById('r-product-count').textContent = `${filtered.length} products`;
+
+    // Advanced KPIs
+    updateAdvKPIs(filtered);
+    renderAllCharts(filtered, reportIncoming, reportOutgoing);
+    renderVelocityTable(filtered);
+    renderPivotTable(filtered);
+  }
+
+  function updateAdvKPIs(products) {
+    // Average turnover ratio
+    let totalTurnover = 0, count = 0;
+    let totalMargin   = 0;
+    let holdingCost   = 0;
+    const catProfit   = {};
+
+    products.forEach(p => {
+      const buy   = Number(p.buyPrice  || 0);
+      const sell  = Number(p.sellPrice || 0);
+      const stock = Number(p.currentStock ?? p.initialStock ?? 0);
+      if (buy > 0 && sell > 0) {
+        totalTurnover += sell / buy;
+        totalMargin   += ((sell - buy) / buy) * 100;
+        count++;
+      }
+      holdingCost += buy * stock * 0.02; // 2% holding cost assumption
+      const cat = p.category || 'Other';
+      catProfit[cat] = (catProfit[cat] || 0) + (sell - buy) * stock;
+    });
+
+    const topCat = Object.entries(catProfit).sort((a,b) => b[1]-a[1])[0];
+
+    document.getElementById('r-turnover').textContent    = count ? (totalTurnover / count).toFixed(2) : '—';
+    document.getElementById('r-avg-margin').textContent  = count ? (totalMargin   / count).toFixed(1) + '%' : '—%';
+    document.getElementById('r-holding-cost').textContent = '₹' + holdingCost.toFixed(0);
+    document.getElementById('r-top-cat').textContent     = topCat ? topCat[0] : '—';
+  }
+
+  function renderVelocityTable(products) {
+    const tbody = document.getElementById('velocity-tbody');
+    if (!products.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">No products.</td></tr>';
+      return;
+    }
+    const sortedBySales = [...products].sort((a, b) => {
+      return Number(b.sellPrice||0) * Number(b.currentStock ?? b.initialStock ?? 0) -
+             Number(a.sellPrice||0) * Number(a.currentStock ?? a.initialStock ?? 0);
+    });
+    const total = sortedBySales.length;
+
+    tbody.innerHTML = sortedBySales.map((p, i) => {
+      const buy   = Number(p.buyPrice  || 0);
+      const sell  = Number(p.sellPrice || 0);
+      const stock = Number(p.currentStock ?? p.initialStock ?? 0);
+      const salesVal = sell * stock;
+      const margin   = buy > 0 ? (((sell-buy)/buy)*100).toFixed(1) : 0;
+      const turnover = buy > 0 ? (sell / buy).toFixed(2) : '—';
+
+      let cls, lbl;
+      if (i < total * 0.25)      { cls = 'badge-success'; lbl = '⚡ Fast Moving'; }
+      else if (i < total * 0.75) { cls = 'badge-warning'; lbl = '🐢 Slow Moving'; }
+      else                       { cls = 'badge-danger';  lbl = '💀 Dead Stock'; }
+
+      return `<tr>
+        <td><strong>${p.name || p.productName || '—'}</strong></td>
+        <td>${p.category || '—'}</td>
+        <td>${stock}</td>
+        <td>₹${salesVal.toFixed(2)}</td>
+        <td>${margin}%</td>
+        <td>${turnover}</td>
+        <td><span class="badge ${cls}">${lbl}</span></td>
+      </tr>`;
+    }).join('');
+  }
+
+  function renderPivotTable(products) {
+    const tbody = document.getElementById('pivot-tbody');
+    const catMap = {};
+    products.forEach(p => {
+      const cat   = p.category || 'Uncategorized';
+      const buy   = Number(p.buyPrice  || 0);
+      const sell  = Number(p.sellPrice || 0);
+      const stock = Number(p.currentStock ?? p.initialStock ?? 0);
+      if (!catMap[cat]) catMap[cat] = { count:0, stock:0, buyVal:0, sellVal:0, profit:0, margins:[] };
+      catMap[cat].count++;
+      catMap[cat].stock   += stock;
+      catMap[cat].buyVal  += buy  * stock;
+      catMap[cat].sellVal += sell * stock;
+      catMap[cat].profit  += (sell - buy) * stock;
+      if (buy > 0) catMap[cat].margins.push(((sell-buy)/buy)*100);
+    });
+
+    if (!Object.keys(catMap).length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">No data.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = Object.entries(catMap)
+      .sort((a,b) => b[1].profit - a[1].profit)
+      .map(([cat, d]) => {
+        const avgMargin = d.margins.length ? (d.margins.reduce((a,b)=>a+b,0)/d.margins.length).toFixed(1) : 0;
+        return `<tr>
+          <td><strong>${cat}</strong></td>
+          <td>${d.count}</td>
+          <td>${d.stock.toLocaleString()}</td>
+          <td>₹${d.buyVal.toFixed(2)}</td>
+          <td>₹${d.sellVal.toFixed(2)}</td>
+          <td class="${d.profit >= 0 ? 'text-success' : 'text-danger'}">₹${d.profit.toFixed(2)}</td>
+          <td>${avgMargin}%</td>
+        </tr>`;
+      }).join('');
+  }
+</script>
+
+<script>
+function toggleSidebar() {
+  const sidebar = document.getElementById('sidebar') || document.querySelector('.sidebar');
+  const overlay = document.getElementById('sidebar-overlay');
+  const isMobile = window.innerWidth <= 768;
+  if (isMobile) {
+    if(sidebar) sidebar.classList.toggle('open');
+    if(overlay) overlay.classList.toggle('active');
+  } else {
+    document.body.classList.toggle('sidebar-collapsed');
+  }
+}
+window.addEventListener('resize', () => {
+  if (window.innerWidth > 768) {
+    const s = document.querySelector('.sidebar');
+    const o = document.getElementById('sidebar-overlay');
+    if(s) s.classList.remove('open');
+    if(o) o.classList.remove('active');
+  }
+});
+</script>
+</body>
+</html>

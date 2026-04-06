@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<!--
+  FILE: inventory.html
+  PURPOSE: Add/Edit/Delete Products, Record Incoming & Outgoing Stock
+  CONNECTS TO: style.css, auth.js, db.js, inventory.js
+-->
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inventory — InvenTrack</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+<div id="toast-container"></div>
+
+<!-- Sidebar -->
+<aside class="sidebar">
+  <div class="sidebar-logo">
+    <div class="logo-icon">📦</div>
+    <div><div class="logo-text">InvenTrack</div><div class="logo-sub">Inventory System</div></div>
+  </div>
+  <div class="nav-section-title">Main</div>
+  <a href="dashboard.html"  class="nav-item"><span class="nav-icon">📊</span> Dashboard</a>
+  <a href="inventory.html"  class="nav-item active"><span class="nav-icon">📦</span> Inventory</a>
+  <a href="reports.html"    class="nav-item"><span class="nav-icon">📈</span> Reports & Charts</a>
+  <a href="what-if.html"    class="nav-item"><span class="nav-icon">🔮</span> What-If Analysis</a>
+  <div class="nav-section-title">Account</div>
+  <button class="nav-item" onclick="logoutUser()"><span class="nav-icon">🚪</span> Logout</button>
+  <div style="margin-top:auto;padding:16px 20px;border-top:1px solid var(--border);">
+    <div style="font-size:0.78rem;color:var(--text3);">Logged in as</div>
+    <div id="user-name" style="font-size:0.875rem;font-weight:600;"></div>
+  </div>
+</aside>
+
+<!-- Topbar -->
+<header class="topbar">
+  <div class="topbar-left">
+    <h3 style="margin:0;">Inventory Management</h3>
+  </div>
+  <div class="topbar-right">
+    <button id="theme-toggle" style="background:none;border:none;font-size:1.2rem;cursor:pointer;">☀️</button>
+    <button class="btn btn-primary" onclick="openModal('add-product-modal')">+ Add Product</button>
+    <button class="btn btn-success btn-sm" onclick="openModal('incoming-modal')">⬆️ Incoming</button>
+    <button class="btn btn-danger btn-sm" onclick="openModal('outgoing-modal')">⬇️ Outgoing</button>
+  </div>
+</header>
+
+<main class="main-content">
+
+  <!-- Tab Navigation -->
+  <div style="display:flex;gap:4px;margin-bottom:20px;background:var(--card);padding:6px;border-radius:var(--radius-sm);width:fit-content;">
+    <button class="btn btn-primary btn-sm" onclick="showTab('products')">📦 Products</button>
+    <button class="btn btn-outline btn-sm" onclick="showTab('incoming')">⬆️ Incoming Log</button>
+    <button class="btn btn-outline btn-sm" onclick="showTab('outgoing')">⬇️ Outgoing Log</button>
+  </div>
+
+  <!-- ── PRODUCTS TAB ── -->
+  <div id="tab-products">
+    <div class="card">
+      <div class="card-header">
+        <h3>📦 All Products</h3>
+        <div class="flex gap-8">
+          <div class="search-bar">
+            <span>🔍</span>
+            <input type="text" placeholder="Search..." oninput="searchProducts(this.value)" />
+          </div>
+          <select id="cat-filter" class="form-control" style="width:130px;" onchange="applyFilter()">
+            <option value="">All Categories</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Product ID</th><th>Name</th><th>Category</th><th>Supplier</th>
+              <th>Buy Price</th><th>Sell Price</th><th>Stock</th>
+              <th>Min Stock</th><th>Reorder Lvl</th><th>Status</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="products-tbody">
+            <tr><td colspan="11" class="text-center text-muted">Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── INCOMING LOG TAB ── -->
+  <div id="tab-incoming" class="hidden">
+    <div class="card">
+      <div class="card-header"><h3>⬆️ Incoming Stock Log</h3></div>
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr><th>Date</th><th>Product</th><th>Quantity</th><th>Supplier</th></tr>
+          </thead>
+          <tbody id="incoming-tbody">
+            <tr><td colspan="4" class="text-center text-muted">Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── OUTGOING LOG TAB ── -->
+  <div id="tab-outgoing" class="hidden">
+    <div class="card">
+      <div class="card-header"><h3>⬇️ Outgoing Stock Log</h3></div>
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr><th>Date</th><th>Product</th><th>Quantity</th><th>Customer</th></tr>
+          </thead>
+          <tbody id="outgoing-tbody">
+            <tr><td colspan="4" class="text-center text-muted">Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<!-- ══════════════════════════════════════
+     MODAL: ADD PRODUCT
+══════════════════════════════════════ -->
+<div class="modal-overlay" id="add-product-modal">
+  <div class="modal" style="max-width:600px;">
+    <h3 class="modal-title">📦 Add New Product</h3>
+    <form id="add-product-form">
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label class="form-label">Product ID *</label>
+          <input type="text" id="p-id" class="form-control" placeholder="e.g. PRD001" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Product Name *</label>
+          <input type="text" id="p-name" class="form-control" placeholder="e.g. Laptop" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Category *</label>
+          <input type="text" id="p-category" class="form-control" placeholder="e.g. Electronics" required list="cat-suggestions" />
+          <datalist id="cat-suggestions"></datalist>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Supplier</label>
+          <input type="text" id="p-supplier" class="form-control" placeholder="Supplier name" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Buy Price (₹) *</label>
+          <input type="number" id="p-buy" class="form-control" placeholder="0.00" min="0" step="0.01" required oninput="calcProfit()" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Sell Price (₹) *</label>
+          <input type="number" id="p-sell" class="form-control" placeholder="0.00" min="0" step="0.01" required oninput="calcProfit()" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Initial Stock *</label>
+          <input type="number" id="p-stock" class="form-control" placeholder="0" min="0" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Minimum Stock</label>
+          <input type="number" id="p-min-stock" class="form-control" placeholder="10" min="0" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Reorder Level</label>
+          <input type="number" id="p-reorder" class="form-control" placeholder="20" min="0" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Date Added</label>
+          <input type="date" id="p-date" class="form-control" />
+        </div>
+      </div>
+
+      <!-- Live profit preview -->
+      <div class="card" style="background:var(--bg3);margin-bottom:16px;">
+        <div class="flex-between">
+          <span class="text-sm">Profit per unit:</span>
+          <span id="profit-preview" class="font-mono" style="color:var(--success);font-weight:700;">₹0.00</span>
+        </div>
+        <div class="flex-between mt-8">
+          <span class="text-sm">Profit margin:</span>
+          <span id="margin-preview" class="font-mono" style="color:var(--accent);font-weight:700;">0%</span>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeModal('add-product-modal')">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="save-product-btn">💾 Save Product</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════
+     MODAL: INCOMING STOCK
+══════════════════════════════════════ -->
+<div class="modal-overlay" id="incoming-modal">
+  <div class="modal">
+    <h3 class="modal-title">⬆️ Record Incoming Stock</h3>
+    <form id="incoming-form">
+      <div class="form-group">
+        <label class="form-label">Select Product *</label>
+        <select id="in-product" class="form-control" required>
+          <option value="">-- Select Product --</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Quantity *</label>
+        <input type="number" id="in-qty" class="form-control" placeholder="0" min="1" required />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Date *</label>
+        <input type="date" id="in-date" class="form-control" required />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Supplier</label>
+        <input type="text" id="in-supplier" class="form-control" placeholder="Supplier name" />
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeModal('incoming-modal')">Cancel</button>
+        <button type="submit" class="btn btn-success">⬆️ Record Incoming</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════
+     MODAL: OUTGOING STOCK
+══════════════════════════════════════ -->
+<div class="modal-overlay" id="outgoing-modal">
+  <div class="modal">
+    <h3 class="modal-title">⬇️ Record Outgoing Stock</h3>
+    <form id="outgoing-form">
+      <div class="form-group">
+        <label class="form-label">Select Product *</label>
+        <select id="out-product" class="form-control" required>
+          <option value="">-- Select Product --</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Quantity *</label>
+        <input type="number" id="out-qty" class="form-control" placeholder="0" min="1" required />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Date *</label>
+        <input type="date" id="out-date" class="form-control" required />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Customer</label>
+        <input type="text" id="out-customer" class="form-control" placeholder="Customer name" />
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeModal('outgoing-modal')">Cancel</button>
+        <button type="submit" class="btn btn-danger">⬇️ Record Outgoing</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════
+     MODAL: EDIT PRODUCT
+══════════════════════════════════════ -->
+<div class="modal-overlay" id="edit-product-modal">
+  <div class="modal" style="max-width:500px;">
+    <h3 class="modal-title">✏️ Edit Product</h3>
+    <form id="edit-product-form">
+      <input type="hidden" id="edit-doc-id" />
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label class="form-label">Product Name</label>
+          <input type="text" id="edit-name" class="form-control" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Category</label>
+          <input type="text" id="edit-category" class="form-control" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Buy Price (₹)</label>
+          <input type="number" id="edit-buy" class="form-control" step="0.01" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Sell Price (₹)</label>
+          <input type="number" id="edit-sell" class="form-control" step="0.01" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Min Stock</label>
+          <input type="number" id="edit-min" class="form-control" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Reorder Level</label>
+          <input type="number" id="edit-reorder" class="form-control" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeModal('edit-product-modal')">Cancel</button>
+        <button type="submit" class="btn btn-primary">💾 Update Product</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Firebase + Scripts -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="db.js"></script>
+<script src="auth.js"></script>
+<script src="inventory.js"></script>
+
+<script>
+  // Set today's date in date inputs
+  document.querySelectorAll('input[type=date]').forEach(el => {
+    el.value = new Date().toISOString().split('T')[0];
+  });
+
+  // Tab switching
+  function showTab(tab) {
+    ['products','incoming','outgoing'].forEach(t => {
+      document.getElementById(`tab-${t}`).classList.add('hidden');
+    });
+    document.getElementById(`tab-${tab}`).classList.remove('hidden');
+  }
+
+  // Modal helpers
+  function openModal(id)  { document.getElementById(id).classList.add('active'); }
+  function closeModal(id) { document.getElementById(id).classList.remove('active'); }
+  // Close modal when clicking outside
+  document.querySelectorAll('.modal-overlay').forEach(overlay => {
+    overlay.addEventListener('click', e => {
+      if (e.target === overlay) overlay.classList.remove('active');
+    });
+  });
+
+  // Live profit calculation in add form
+  function calcProfit() {
+    const buy  = Number(document.getElementById('p-buy').value  || 0);
+    const sell = Number(document.getElementById('p-sell').value || 0);
+    const profit = sell - buy;
+    const margin = buy > 0 ? ((profit / buy) * 100).toFixed(1) : 0;
+    document.getElementById('profit-preview').textContent = `₹${profit.toFixed(2)}`;
+    document.getElementById('profit-preview').style.color = profit >= 0 ? 'var(--success)' : 'var(--danger)';
+    document.getElementById('margin-preview').textContent = `${margin}%`;
+  }
+
+  // Boot inventory page
+  requireAuth(async () => {
+    loadInventoryPage();
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<!--
+  FILE: register.html
+  PURPOSE: New user registration with Firebase
+  CONNECTS TO: auth.js, db.js, style.css
+-->
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Register — Inventory Management System</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div id="toast-container"></div>
+
+<div class="auth-wrapper">
+  <div class="auth-card">
+
+    <div class="auth-logo">
+      <div class="logo-icon">📦</div>
+      <div>
+        <div style="font-weight:800;font-size:1rem;">InvenTrack</div>
+        <div style="font-size:0.7rem;color:var(--text3);">Create Your Account</div>
+      </div>
+    </div>
+
+    <div class="auth-title">
+      <h2>Get Started Free 🚀</h2>
+      <p>Create an account to manage your inventory</p>
+    </div>
+
+    <form id="register-form">
+      <div class="form-group">
+        <label class="form-label">Full Name</label>
+        <input type="text" id="name" class="form-control"
+               placeholder="John Doe" required />
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Email Address</label>
+        <input type="email" id="email" class="form-control"
+               placeholder="you@example.com" required />
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Password</label>
+        <input type="password" id="password" class="form-control"
+               placeholder="Min. 6 characters" required minlength="6" />
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Confirm Password</label>
+        <input type="password" id="confirm-password" class="form-control"
+               placeholder="Re-enter your password" required />
+      </div>
+
+      <!-- Password strength bar -->
+      <div class="mb-16">
+        <div class="progress">
+          <div class="progress-fill" id="strength-bar" style="width:0%;background:var(--danger);"></div>
+        </div>
+        <p class="text-xs mt-8" id="strength-label" style="color:var(--text3);">Password strength</p>
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-full btn-lg" id="reg-btn">
+        ✨ Create Account
+      </button>
+    </form>
+
+    <p class="text-center mt-16 text-sm">
+      Already have an account?
+      <a href="index.html"><strong>Sign in here</strong></a>
+    </p>
+
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="db.js"></script>
+<script src="auth.js"></script>
+
+<script>
+  redirectIfLoggedIn();
+
+  // Password strength checker
+  document.getElementById('password').addEventListener('input', function() {
+    const val = this.value;
+    const bar = document.getElementById('strength-bar');
+    const lbl = document.getElementById('strength-label');
+
+    if (val.length === 0) {
+      bar.style.width = '0%'; lbl.textContent = 'Password strength';
+    } else if (val.length < 6) {
+      bar.style.width = '25%'; bar.style.background = 'var(--danger)'; lbl.textContent = '🔴 Weak';
+    } else if (val.length < 10) {
+      bar.style.width = '60%'; bar.style.background = 'var(--warning)'; lbl.textContent = '🟡 Medium';
+    } else {
+      bar.style.width = '100%'; bar.style.background = 'var(--success)'; lbl.textContent = '🟢 Strong';
+    }
+  });
+
+  // Form submit
+  document.getElementById('register-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name     = document.getElementById('name').value.trim();
+    const email    = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value;
+    const confirm  = document.getElementById('confirm-password').value;
+
+    if (password !== confirm) {
+      showToast('❌ Passwords do not match!', 'danger');
+      return;
+    }
+
+    const btn = document.getElementById('reg-btn');
+    btn.textContent = '⏳ Creating account...';
+    btn.disabled = true;
+
+    await registerUser(name, email, password);
+
+    btn.textContent = '✨ Create Account';
+    btn.disabled = false;
+  });
+</script>
+</body>
+</html>

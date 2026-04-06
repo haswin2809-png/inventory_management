@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<!--
+  FILE: what-if.html
+  PURPOSE: Excel-style What-If Analysis
+           Goal Seek, Scenario Manager, Sensitivity Analysis
+  CONNECTS TO: style.css, auth.js, db.js, whatif.js
+-->
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>What-If Analysis — InvenTrack</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+</head>
+<body>
+<div id="toast-container"></div>
+<div class="sidebar-overlay" id="sidebar-overlay" onclick="toggleSidebar()"></div>
+
+<!-- Sidebar -->
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-logo">
+    <div class="logo-icon">📦</div>
+    <div><div class="logo-text">InvenTrack</div><div class="logo-sub">Inventory System</div></div>
+  </div>
+  <div class="nav-section-title">Main</div>
+  <a href="dashboard.html"  class="nav-item"><span class="nav-icon">📊</span> Dashboard</a>
+  <a href="inventory.html"  class="nav-item"><span class="nav-icon">📦</span> Inventory</a>
+  <a href="reports.html"    class="nav-item"><span class="nav-icon">📈</span> Reports & Charts</a>
+  <a href="what-if.html"    class="nav-item active"><span class="nav-icon">🔮</span> What-If Analysis</a>
+  <div class="nav-section-title">Account</div>
+  <button class="nav-item" onclick="logoutUser()"><span class="nav-icon">🚪</span> Logout</button>
+  <div style="margin-top:auto;padding:16px 20px;border-top:1px solid var(--border);">
+    <div style="font-size:0.78rem;color:var(--text3);">Logged in as</div>
+    <div id="user-name" style="font-size:0.875rem;font-weight:600;"></div>
+  </div>
+</aside>
+
+<!-- Topbar -->
+<header class="topbar">
+  <div class="topbar-left"><h3 style="margin:0;">🔮 What-If Analysis</h3></div>
+  <div class="topbar-right">
+    <button id="theme-toggle" style="background:none;border:none;font-size:1.2rem;cursor:pointer;">☀️</button>
+    <button class="btn btn-primary btn-sm" onclick="exportScenariosToExcel()">📥 Export Scenarios</button>
+  </div>
+</header>
+
+<main class="main-content">
+
+  <!-- Section Title -->
+  <div class="mb-24">
+    <h2>Excel-Style What-If Analysis</h2>
+    <p>Simulate business scenarios — just like Excel's Goal Seek, Scenario Manager, and Data Tables.</p>
+  </div>
+
+  <!-- ════════════ GOAL SEEK ════════════ -->
+  <div class="card mb-24">
+    <div class="card-header">
+      <h3>🎯 Goal Seek — Target Profit Calculator</h3>
+      <span class="badge badge-info">Excel: Data → What-If → Goal Seek</span>
+    </div>
+    <p class="text-sm mb-16">
+      Set a profit target and find what sell price or quantity is needed to achieve it.
+      (Same as Excel's Goal Seek feature)
+    </p>
+    <div class="grid grid-3 gap-16">
+      <div class="form-group">
+        <label class="form-label">Buy Price (₹)</label>
+        <input type="number" id="gs-buy" class="form-control" value="100" step="0.01" oninput="runGoalSeek()" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Target Profit (₹)</label>
+        <input type="number" id="gs-target-profit" class="form-control" value="5000" oninput="runGoalSeek()" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Units to Sell</label>
+        <input type="number" id="gs-units" class="form-control" value="50" oninput="runGoalSeek()" />
+      </div>
+    </div>
+
+    <!-- Goal Seek Result Box -->
+    <div class="card mt-16" style="background:var(--bg3);">
+      <h4 style="margin-bottom:12px;">📊 Goal Seek Results</h4>
+      <div class="grid grid-4">
+        <div>
+          <div class="text-xs text-muted">Required Sell Price</div>
+          <div id="gs-sell-price" class="stat-value" style="font-size:1.3rem;color:var(--accent);">₹—</div>
+        </div>
+        <div>
+          <div class="text-xs text-muted">Profit per Unit</div>
+          <div id="gs-profit-unit" class="stat-value" style="font-size:1.3rem;color:var(--success);">₹—</div>
+        </div>
+        <div>
+          <div class="text-xs text-muted">Profit Margin</div>
+          <div id="gs-margin" class="stat-value" style="font-size:1.3rem;color:var(--primary-light);">—%</div>
+        </div>
+        <div>
+          <div class="text-xs text-muted">Total Revenue</div>
+          <div id="gs-revenue" class="stat-value" style="font-size:1.3rem;">₹—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Goal Seek Chart -->
+    <div style="max-width:600px;margin-top:16px;">
+      <canvas id="chart-goal-seek" height="180"></canvas>
+    </div>
+  </div>
+
+  <!-- ════════════ SCENARIO MANAGER ════════════ -->
+  <div class="card mb-24">
+    <div class="card-header">
+      <h3>📋 Scenario Manager</h3>
+      <button class="btn btn-primary btn-sm" onclick="addScenario()">+ Add Scenario</button>
+    </div>
+    <p class="text-sm mb-16">
+      Compare different business scenarios side by side — Best Case, Worst Case, Most Likely.
+    </p>
+
+    <!-- Scenario Input Form -->
+    <div class="card mb-16" style="background:var(--bg3);" id="scenario-form-area">
+      <h4 class="mb-16">➕ New Scenario</h4>
+      <div class="grid grid-2 gap-16">
+        <div class="form-group">
+          <label class="form-label">Scenario Name</label>
+          <input type="text" id="sc-name" class="form-control" placeholder="e.g. Best Case" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Sales Change (%)</label>
+          <input type="number" id="sc-sales-change" class="form-control" value="10" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Buy Price Change (%)</label>
+          <input type="number" id="sc-buy-change" class="form-control" value="0" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Stock Demand Change (%)</label>
+          <input type="number" id="sc-demand-change" class="form-control" value="5" />
+        </div>
+      </div>
+      <button class="btn btn-success" onclick="runScenario()">▶️ Run Scenario</button>
+    </div>
+
+    <!-- Scenarios Table -->
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>Scenario Name</th>
+            <th>Sales Change</th>
+            <th>Buy Change</th>
+            <th>Demand Change</th>
+            <th>Projected Revenue</th>
+            <th>Projected Profit</th>
+            <th>Impact</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="scenarios-tbody">
+          <tr><td colspan="8" class="text-center text-muted">No scenarios yet. Add one above.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Scenario Chart -->
+    <div class="mt-16">
+      <canvas id="chart-scenarios" height="200"></canvas>
+    </div>
+  </div>
+
+  <!-- ════════════ SENSITIVITY ANALYSIS ════════════ -->
+  <div class="card mb-24">
+    <div class="card-header">
+      <h3>📉 Sensitivity Analysis — Data Table</h3>
+      <span class="badge badge-info">Excel: Data → What-If → Data Tables</span>
+    </div>
+    <p class="text-sm mb-16">
+      See how profit changes as sell price and quantity vary.
+      This is a two-variable Data Table — same concept as Excel's Data Table feature.
+    </p>
+    <div class="grid grid-2 gap-16 mb-16">
+      <div class="form-group">
+        <label class="form-label">Base Buy Price (₹)</label>
+        <input type="number" id="sens-buy" class="form-control" value="100" oninput="renderSensitivityTable()" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Base Units</label>
+        <input type="number" id="sens-units" class="form-control" value="100" oninput="renderSensitivityTable()" />
+      </div>
+    </div>
+    <!-- Sensitivity table rendered by JS -->
+    <div class="table-wrapper" id="sensitivity-table-wrapper">
+      <p class="text-muted">Loading...</p>
+    </div>
+  </div>
+
+  <!-- ════════════ SAVED SCENARIOS ════════════ -->
+  <div class="card">
+    <div class="card-header">
+      <h3>💾 Saved Scenarios (from Firebase)</h3>
+      <button class="btn btn-sm btn-outline" onclick="loadSavedScenarios()">🔄 Refresh</button>
+    </div>
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Sales %</th><th>Buy %</th><th>Demand %</th><th>Saved On</th></tr>
+        </thead>
+        <tbody id="saved-scenarios-tbody">
+          <tr><td colspan="5" class="text-center text-muted">Loading...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="db.js"></script>
+<script src="auth.js"></script>
+<script src="charts.js"></script>
+<script src="whatif.js"></script>
+
+<script>
+  requireAuth(async () => {
+    runGoalSeek();
+    renderSensitivityTable();
+    loadSavedScenarios();
+  });
+</script>
+
+<script>
+function toggleSidebar() {
+  const sidebar = document.getElementById('sidebar') || document.querySelector('.sidebar');
+  const overlay = document.getElementById('sidebar-overlay');
+  const isMobile = window.innerWidth <= 768;
+  if (isMobile) {
+    if(sidebar) sidebar.classList.toggle('open');
+    if(overlay) overlay.classList.toggle('active');
+  } else {
+    document.body.classList.toggle('sidebar-collapsed');
+  }
+}
+window.addEventListener('resize', () => {
+  if (window.innerWidth > 768) {
+    const s = document.querySelector('.sidebar');
+    const o = document.getElementById('sidebar-overlay');
+    if(s) s.classList.remove('open');
+    if(o) o.classList.remove('active');
+  }
+});
+</script>
+</body>
+</html>
